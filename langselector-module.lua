@@ -306,12 +306,28 @@ function LanguageSelector:loadScript(lang)
     _G["LanguagePreference_" .. tostring(self.SCRIPT_ID)] = lang
     task.spawn(function()
         -- download (one retry), then compile, then run — a failure shows "couldn't load · retry" instead of nothing
-        local src
+        local src, bad
+        local A, B = "v0-supabase-secure-storage.vercel.app", "scripts.combowick.com"
+        local function swap(s) return (s:gsub(A:gsub("%p", "%%%0"), B)) end
+        local env = (getgenv and getgenv()) or _G
+        local alt = url:find(A, 1, true) and swap(url) or nil
+        local order = (alt and env.__CW_USE_ALT) and { alt, url } or { url, alt }
         for attempt = 1, 2 do
-            local ok, res = pcall(function() return game:HttpGet(url) end)
-            if ok and type(res) == "string" and #res > 0 then src = res; break end
+            for i = 1, 2 do
+                local u = order[i]
+                if u and not src then
+                    local ok, res = pcall(function() return game:HttpGet(u) end)
+                    if ok and type(res) == "string" and #res > 0 then
+                        if u == alt then res = swap(res) end
+                        -- a block page or error page is text too: only a file that compiles counts, else try the other address
+                        if loadstring(res) then src = res; if u == alt then env.__CW_USE_ALT = true end else bad = bad or res end
+                    end
+                end
+            end
+            if src then break end
             if attempt == 1 then task.wait(1.5) end
         end
+        src = src or bad
         if not src then warn("[COMBO_WICK] couldn't download the " .. lang .. " script"); self:forgetLanguage(lang); self:showLoadError(lang); return end
         local fn, cerr = loadstring(src)
         if not fn then warn("[COMBO_WICK] " .. lang .. " script didn't compile: " .. tostring(cerr)); self:forgetLanguage(lang); self:showLoadError(lang); return end
